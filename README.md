@@ -105,3 +105,16 @@ profiles await branding and interoperability review.
 - [blood-crypto-sdk](https://github.com/SamiAhmed7777/blood-crypto-sdk)
 - [blood-explorer](https://github.com/SamiAhmed7777/blood-explorer)
 - [blood-evm](https://github.com/SamiAhmed7777/blood-evm)
+
+## Founding integrations and optional Lightning
+
+SDK candidate profiles: BTC, ETH, LTC, DOGE, SOL and MAZA. MAZA acceptance
+precedes TRI. EVM and Solana must use protocol-specific wallet/signing
+adapters, not UTXO wallet RPC wrappers. The shared SDK has a read-only Solana
+account/balance reference, and the EVM repository has read-only account and
+contract references. These are not operational native wallets yet.
+
+Lightning is separately activated by the user for a verified compatible
+base-chain wallet. Start with BTC, LND and Core Lightning. Separate read-only
+permissions and credentials from on-chain explorer, no invoice creation or
+payments until native test acceptance. No automatic sending or channel actions.

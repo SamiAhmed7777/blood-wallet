@@ -24,6 +24,6 @@ test_unknown_network_still_read_only (test_reference.WalletTests.test_unknown_ne
 test_valid_session (test_reference.WalletTests.test_valid_session) ... ok
 
 ----------------------------------------------------------------------
-Ran 24 tests in 0.002s
+Ran 24 tests in 0.003s
 
 OK
