@@ -1,0 +1,11 @@
+Blood 0.0.27 (#b574eb11, store vintage #b6a0044a)
+SDK pinned at 7f0b89b9e3dac93eeff97be134b1ae8f6284fe3d.
+SDK blobs: discovery.blood 4cd9f3866fd0b3c84d95bb18160e5b7a853583ff;
+networks.blood 2f50b93da937595928e97d2c29c725df8641baff.
+Local workspace uses identical SDK code as member, avoiding network dependency resolution.
+blood check: ok
+blood lint: 0 findings
+blood test --engine vm blood_wallet: 8 passed, 0 failed.
+blood test --engine vm blood_crypto_sdk: 18 passed, 0 failed.
+Native executable validation pending: Clang 16+ not installed.
+Synthetic profiles only. No real coin activation, wallet access, signing, broadcast, or daemon connections.

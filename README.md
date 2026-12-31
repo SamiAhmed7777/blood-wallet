@@ -70,14 +70,14 @@ mean production readiness. Native Blood cryptography remains experimental.
 The Python reference tests model auto-selection of wallet mode, authorization,
 wallet selection and source binding, including unknown coins and wallet-disabled
 nodes. It does not expose RPC, hold private keys, create wallets, read real
-balances or perform signing/broadcast. Native Blood implementation and tests
-remain pending.
+balances or perform signing/broadcast. Native Blood transport and live-daemon tests remain pending; the opt-in
+catalog policy now has a separate native implementation below.
 
 Run from repository root:
     python3 -m unittest discover -s wallet -p 'test_*.py' -v
 
 ## Standalone repository
-This is a separate Git repository. Its Python reference depends on the sibling blood-crypto-sdk checkout. From this repo root, run `PYTHONPATH=../blood-crypto-sdk:. python3 -m unittest discover -s tests -v`. Native Blood dependency and compilation remain pending.
+This is a separate Git repository. Its Python reference depends on the sibling blood-crypto-sdk checkout. From this repo root, run `PYTHONPATH=../blood-crypto-sdk:. python3 -m unittest discover -s tests -v`. The root native package separately pins the Blood SDK Git revision.
 
 ## EVM and account abstraction
 Blood Wallet depends on the separate proposed blood-evm adapter for Ethereum
@@ -97,8 +97,8 @@ Single-coin mode shows only the selected coin and its verified brand kit and
 prevents activation of other coins until the user deliberately changes mode.
 Branding does not determine network identity. No remote brand assets or scripts.
 
-The new offline activation contract is tested with fixture profiles. This is
-not yet a native GUI or a production wallet. Candidate Bitcoin/Litecoin
+The offline activation contract is tested with fixture profiles in Python and
+native Blood. This is not yet a native GUI or a production wallet. Candidate Bitcoin/Litecoin
 profiles await branding and interoperability review.
 
 ## Related projects
@@ -118,3 +118,34 @@ Lightning is separately activated by the user for a verified compatible
 base-chain wallet. Start with BTC, LND and Core Lightning. Separate read-only
 permissions and credentials from on-chain explorer, no invoice creation or
 payments until native test acceptance. No automatic sending or channel actions.
+
+## Native Blood opt-in and branded wallet policy
+
+The root `lib.blood` now implements the first native wallet policy layer using
+the pinned SDK discovery matcher. Its catalog receives trusted, review-approved
+configuration from the caller; no RPC response or website can approve a coin.
+All coins start disabled. Explicit activation is required, single-coin mode
+locks availability to a reviewed profile, and authorization checks the full
+identity (protocol, network, genesis, checkpoint, chain ID) each time.
+Duplicate IDs, ambiguous identities (including collisions with candidates),
+and missing/invalid approved brand metadata fail closed. The first brand
+format accepts local PNG basenames, two hexadecimal colors and a rights
+declaration. Actual asset contents, authorization and provenance still need
+maintainer review; no remote asset loading occurs.
+
+`authorize_read` returns the reviewed brand for an active matching coin,
+not permission to spend or evidence of full-chain validity. This is an
+in-memory library contract, not a GUI or a security boundary against malicious
+application code. The host must provide immutable trusted catalog data and
+fresh evidence bound to its authorized daemon and wallet session; never use
+a daemon-supplied approval status. No real coin is promoted to approved here.
+
+With Blood 0.0.27, resolve the pinned SDK Git dependency:
+```sh
+blood pkg lock
+blood check
+blood lint
+blood test --engine vm
+```
+See BLOOD-TEST-RESULTS.txt for the eight wallet VM tests and the 18 SDK tests.
+Native executable and live-daemon acceptance remain outstanding.

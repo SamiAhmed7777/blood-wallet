@@ -1,0 +1,239 @@
+namespace blood_wallet
+
+// The catalog and brand kit are application-supplied reviewed configuration,
+// not data from the connected daemon. No automatic approval or spending.
+@derive(Eq)
+pub struct Brand {
+    pub primary: str
+    pub accent: str
+    pub logo: str
+    pub rights: str
+}
+pub struct Entry {
+    pub manifest: blood_crypto_sdk.discovery.Manifest
+    pub brand: Option<Brand>
+}
+@derive(Copy, Eq)
+pub enum Error {
+    InvalidCatalog,
+    Unavailable,
+    ConfirmationRequired,
+    Inactive,
+    IdentityMismatch,
+}
+pub struct Activation {
+    entries: Vec<Entry>
+    single: Option<str>
+    enabled: Vec<str>
+}
+priv fn color(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() != 7 || b[0] != 35 { return false }
+    for i in 1..7u64 {
+        let c = b[i]
+        if !(c >= 48 && c <= 57 || c >= 65 && c <= 70 || c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+priv fn brand_valid(b: Brand) -> bool {
+    // Restrict to a local asset basename. No URL, directory, active markup,
+    // or executable asset. Actual image bytes and rights need PR review.
+    if !color(b.primary) || !color(b.accent) || b.rights.is_empty() || b.rights.len() > 256 { return false }
+    if !b.logo.ends_with(".png") || b.logo.len() < 5 || b.logo.len() > 96 { return false }
+    let bytes = std.bytes.of_str(b.logo)
+    for i in 0..(bytes.len() - 4) {
+        let c = bytes[i]
+        if !(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 45 || c == 95) { return false }
+    }
+    true
+}
+
+priv fn evidence_of(p: blood_crypto_sdk.discovery.Manifest) -> blood_crypto_sdk.discovery.Evidence {
+    blood_crypto_sdk.discovery.Evidence {
+        protocol: p.protocol.clone(), network: p.network.clone(), genesis: p.genesis.clone(),
+        checkpoint: p.checkpoint.clone(), chain_id: p.chain_id,
+    }
+}
+
+// SDK currently models all recognized identities as candidates. Normalize a
+// copy for matching; never alter approval state in the actual catalog.
+priv fn matching(entries: [Entry], observed: blood_crypto_sdk.discovery.Evidence) -> Option<str> {
+    let ids: Vec<blood_crypto_sdk.discovery.Manifest> = Vec.with_capacity(entries.len())
+    for e in entries {
+        let p = e.manifest.clone()
+        p.status = "candidate"
+        ids.push(move p)
+    }
+    match blood_crypto_sdk.discovery.classify(observed, ids) {
+        .Candidate(id) => .Some(move id),
+        _ => .None,
+    }
+}
+
+pub fn new_catalog(move entries: Vec<Entry>, move single: Option<str>) -> Activation fails { Error } {
+    if entries.len() > 256 { fail .InvalidCatalog }
+    let chosen = single.is_none()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let p = e.manifest
+        if p.id.is_empty() || p.id.len() > 96 || p.schema != 1 || (p.status != "approved" && p.status != "candidate") { fail .InvalidCatalog }
+        for j in 0..i {
+            if entries[j].manifest.id == p.id { fail .InvalidCatalog }
+        }
+        if p.status == "approved" {
+            match e.brand {
+                .Some(b) => { if !brand_valid(b) { fail .InvalidCatalog } },
+                .None => fail .InvalidCatalog,
+            }
+            // Refuse collisions with other identities, including candidates.
+            if matching(entries, evidence_of(p)) != .Some(p.id.clone()) { fail .InvalidCatalog }
+            if single == .Some(p.id.clone()) { chosen = true }
+        }
+    }
+    if !chosen { fail .Unavailable }
+    Activation { entries: move entries, single: move single, enabled: Vec.with_capacity(8) }
+}
+pub fn available(a: Activation, id: str) -> bool {
+    if a.single.is_some() && a.single != .Some(id.clone()) { return false }
+    for e in a.entries {
+        if e.manifest.id == id && e.manifest.status == "approved" { return true }
+    }
+    false
+}
+pub fn active(a: Activation, id: str) -> bool {
+    for x in a.enabled { if x == id { return true } }
+    false
+}
+pub fn activate(mut a: Activation, id: str, explicit: bool) -> () fails { Error } {
+    if !explicit { fail .ConfirmationRequired }
+    if !available(a, id) { fail .Unavailable }
+    if !active(a, id) { a.enabled.push(id.clone()) }
+}
+pub fn deactivate(mut a: Activation, id: str) {
+    let keep: Vec<str> = Vec.with_capacity(a.enabled.len())
+    for x in a.enabled {
+        if x != id { keep.push(x.clone()) }
+    }
+    a.enabled = move keep
+}
+// Must be called again after every reconnect or before any wallet operation.
+// Returns the reviewed brand only for an explicitly enabled, exact identity.
+// This does not authorize spending, select a wallet, or verify a chain.
+pub fn authorize_read(a: Activation, id: str, observed: blood_crypto_sdk.discovery.Evidence) -> Brand fails { Error } {
+    if !active(a, id) { fail .Inactive }
+    if matching(a.entries, observed) != .Some(id.clone()) { fail .IdentityMismatch }
+    for e in a.entries {
+        if e.manifest.id == id {
+            match e.brand {
+                .Some(b) => return b.clone(),
+                .None => fail .InvalidCatalog,
+            }
+        }
+    }
+    fail .Unavailable
+}
+
+priv fn fixture(id: str, genesis: str, status: str) -> Entry {
+    Entry {
+        manifest: blood_crypto_sdk.discovery.Manifest {
+            schema: 1, id: id.clone(), name: id.clone(), ticker: "FIX",
+            protocol: "utxo-rpc", network: "regtest", genesis: genesis.clone(),
+            checkpoint: "", chain_id: .None, decimals: 8, status: status.clone(),
+        },
+        brand: .Some(Brand { primary: "#123456", accent: "#abcdef", logo: "fixture.png", rights: "Synthetic fixture" }),
+    }
+}
+priv fn two() -> Vec<Entry> {
+    let v: Vec<Entry> = Vec.with_capacity(2)
+    v.push(fixture("maza-fixture", "fixture-a", "approved"))
+    v.push(fixture("other-fixture", "fixture-b", "approved"))
+    v
+}
+priv fn observed(genesis: str) -> blood_crypto_sdk.discovery.Evidence {
+    evidence_of(fixture("unused", genesis, "candidate").manifest)
+}
+test "empty by default and explicit activation" {
+    let a = new_catalog(move two(), .None)?
+    assert available(a, "maza-fixture")
+    assert !active(a, "maza-fixture")
+    assert (try activate(mut a, "maza-fixture", false)).is_err()
+    activate(mut a, "maza-fixture", true)?
+    assert active(a, "maza-fixture")
+    assert !active(a, "other-fixture")
+    let b = authorize_read(a, "maza-fixture", observed("fixture-a"))?
+    assert b.logo == "fixture.png"
+}
+test "single coin mode isolates approved brand" {
+    let a = new_catalog(move two(), .Some("maza-fixture"))?
+    assert !available(a, "other-fixture")
+    assert (try activate(mut a, "other-fixture", true)).is_err()
+    assert !active(a, "maza-fixture")
+    activate(mut a, "maza-fixture", true)?
+    assert active(a, "maza-fixture")
+}
+test "wrong network and deactivation revoke access" {
+    let a = new_catalog(move two(), .None)?
+    activate(mut a, "maza-fixture", true)?
+    assert (try authorize_read(a, "maza-fixture", observed("fixture-b"))).is_err()
+    let e = observed("fixture-a")
+    e.network = "main"
+    assert (try authorize_read(a, "maza-fixture", e)).is_err()
+    deactivate(mut a, "maza-fixture")
+    assert !active(a, "maza-fixture")
+    assert (try authorize_read(a, "maza-fixture", observed("fixture-a"))).is_err()
+}
+test "candidate never activates or becomes single coin" {
+    let v: Vec<Entry> = Vec.with_capacity(1)
+    v.push(fixture("candidate", "fixture-c", "candidate"))
+    let a = new_catalog(move v, .None)?
+    assert !available(a, "candidate")
+    assert (try activate(mut a, "candidate", true)).is_err()
+    let w: Vec<Entry> = Vec.with_capacity(1)
+    w.push(fixture("candidate", "fixture-c", "candidate"))
+    assert (try new_catalog(move w, .Some("candidate"))).is_err()
+}
+test "duplicate and ambiguous identities reject catalog" {
+    let v = two()
+    v.push(fixture("maza-fixture", "fixture-c", "candidate"))
+    assert (try new_catalog(move v, .None)).is_err()
+    let w = two()
+    w.push(fixture("candidate", "fixture-a", "candidate"))
+    assert (try new_catalog(move w, .None)).is_err()
+}
+test "remote or unsafe brand assets are rejected" {
+    let v: Vec<Entry> = Vec.with_capacity(1)
+    let e = fixture("maza-fixture", "fixture-a", "approved")
+    e.brand = .Some(Brand { primary: "#123456", accent: "#abcdef", logo: "../fixture.png", rights: "Fixture" })
+    v.push(move e)
+    assert (try new_catalog(move v, .None)).is_err()
+}
+test "checkpoint and EVM chain ID must match" {
+    let v: Vec<Entry> = Vec.with_capacity(1)
+    let e = fixture("evm-fixture", "fixture-evm", "approved")
+    e.manifest.protocol = "evm-rpc"
+    e.manifest.chain_id = .Some(1)
+    e.manifest.checkpoint = "checkpoint-a"
+    v.push(move e)
+    let a = new_catalog(move v, .None)?
+    activate(mut a, "evm-fixture", true)?
+    let seen = observed("fixture-evm")
+    seen.protocol = "evm-rpc"
+    seen.chain_id = .Some(1)
+    seen.checkpoint = "checkpoint-b"
+    assert (try authorize_read(a, "evm-fixture", seen)).is_err()
+    seen.checkpoint = "checkpoint-a"
+    seen.chain_id = .Some(137)
+    assert (try authorize_read(a, "evm-fixture", seen)).is_err()
+    seen.chain_id = .Some(1)
+    assert authorize_read(a, "evm-fixture", seen)?.primary == "#123456"
+}
+test "activation is idempotent and deactivation is complete" {
+    let a = new_catalog(move two(), .None)?
+    activate(mut a, "maza-fixture", true)?
+    activate(mut a, "maza-fixture", true)?
+    assert active(a, "maza-fixture")
+    deactivate(mut a, "maza-fixture")
+    assert !active(a, "maza-fixture")
+    deactivate(mut a, "maza-fixture")
+    assert !active(a, "maza-fixture")
+}

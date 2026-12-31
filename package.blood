@@ -1,0 +1,5 @@
+Package {
+    name: "blood_wallet"
+    version: "0.1.0"
+    deps: [Dep { name: "blood_crypto_sdk", source: .Git { url: "https://github.com/SamiAhmed7777/blood-crypto-sdk.git", rev: "7f0b89b9e3dac93eeff97be134b1ae8f6284fe3d" } }]
+}
