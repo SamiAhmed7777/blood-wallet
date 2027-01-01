@@ -1,0 +1,6 @@
+Package {
+    name: "tri_windows_wallet"
+    version: "0.1.0"
+    entry: "tri_windows_wallet.main"
+    caps: [.Stdio]
+}
